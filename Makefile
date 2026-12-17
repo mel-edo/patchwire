@@ -12,17 +12,19 @@ install: build
 
 	sed -i "s|/usr/bin|$(PREFIX)/bin|" $(SYSTEMD_DIR)/patchwire.service
 	install -Dm644 data/patchwire.desktop $(APPS_DIR)/patchwire.desktop
-	systemctl --user daemon-reload
-	systemctl --user enable patchwire.service --now
+	sed -i "s|^Exec=patchwire-gtk|Exec=$(PREFIX)/bin/patchwire-gtk|" $(APPS_DIR)/patchwire.desktop
+	@systemctl --user daemon-reload 2>/dev/null || true
+	@systemctl --user enable patchwire.service --now 2>/dev/null || \
+		echo "Note: could not enable systemd user service; run 'patchwire daemon' manually."
 	@echo ""
 	@echo "Installed successfully, launch Patchwire from your app menu."
 
 uninstall:
-	systemctl --user disable --now patchwire || true
+	@systemctl --user disable --now patchwire 2>/dev/null || true
 	rm -f $(PREFIX)/bin/patchwire
 	rm -f $(PREFIX)/bin/patchwire-gtk
 	rm -f $(SYSTEMD_DIR)/patchwire.service
 	rm -f $(APPS_DIR)/patchwire.desktop
-	systemctl --user daemon-reload
+	@systemctl --user daemon-reload 2>/dev/null || true
 
 .PHONY: build install uninstall

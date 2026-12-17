@@ -22,8 +22,10 @@ Play through your headphones and speakers at the same time. Patchwire watches th
 Every time you connect a Bluetooth device or want to route audio to multiple outputs, you'd normally have to manually wire ports in Helvum or qpwgraph. Patchwire does this automatically.
 
 - Toggle any sink on or off as a secondary output
+- See the real link status for each sink (and why a sink could not be linked)
+- Links are recreated automatically when the default output changes or a device reconnects
 - Control volume per device
-- Change your default output device from the UI
+- Change your default output device from the UI or CLI
 - State persists across reboots
 - Daemon starts automatically on first launch
 
@@ -78,9 +80,10 @@ If you installed the app via `make install` or the AUR, the daemon runs automati
 
 You can control it directly from your terminal:
 ```bash
-patchwire list              # show all sinks
+patchwire list              # show all sinks and their link status
 patchwire toggle <sink>     # toggle routing for a sink
-patchwire volume <sink> 75  # set volume to 75%
+patchwire volume <sink> 75  # set volume to 75% (0-100)
+patchwire default <sink>    # change the default output sink
 patchwire help              # show all commands
 ```
 
