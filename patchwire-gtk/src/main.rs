@@ -1,24 +1,32 @@
-mod window;
 mod dbus_client;
+mod window;
 
+use adw::prelude::*;
 use gtk4::glib;
 use libadwaita as adw;
-use adw::prelude::*;
 
 const APP_ID: &str = "com.patchwire.Gtk";
 
 fn main() -> glib::ExitCode {
     let rt = tokio::runtime::Runtime::new().expect("failed to build tokio runtime");
 
-    let app = adw::Application::builder()
-        .application_id(APP_ID)
-        .build();
+    let app = adw::Application::builder().application_id(APP_ID).build();
 
     app.connect_activate(move |app| {
-        let (_conn, proxy): (&'static zbus::Connection, dbus_client::PatchwireDaemonProxy<'static>) = match rt.block_on( async {
+        if let Some(window) = app.active_window() {
+            window.present();
+            return;
+        }
+
+        let (_conn, proxy): (
+            &'static zbus::Connection,
+            dbus_client::PatchwireDaemonProxy<'static>,
+        ) = match rt.block_on(async {
             let conn = zbus::Connection::session().await?;
             let conn: &'static zbus::Connection = Box::leak(Box::new(conn));
-            let proxy = dbus_client::PatchwireDaemonProxy::builder(conn).build().await?;
+            let proxy = dbus_client::PatchwireDaemonProxy::builder(conn)
+                .build()
+                .await?;
             anyhow::Ok((conn, proxy))
         }) {
             Ok(p) => p,
@@ -39,7 +47,9 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
-async fn ensure_daemon_running(proxy: &dbus_client::PatchwireDaemonProxy<'static>) -> anyhow::Result<()> {
+async fn ensure_daemon_running(
+    proxy: &dbus_client::PatchwireDaemonProxy<'static>,
+) -> anyhow::Result<()> {
     // already running
     if dbus_client::ping(proxy).await {
         return Ok(());
@@ -59,14 +69,11 @@ async fn ensure_daemon_running(proxy: &dbus_client::PatchwireDaemonProxy<'static
                 return Ok(());
             }
         }
-        anyhow::bail!("systemctl started daemon but sinks never appeared");
+        anyhow::bail!("systemctl started daemon but it did not respond on D-Bus");
     }
 
     // fallback: direct spawn (dev)
-    let mut daemon_path = std::env::current_exe()?
-        .parent()
-        .unwrap()
-        .to_path_buf();
+    let mut daemon_path = std::env::current_exe()?.parent().unwrap().to_path_buf();
     daemon_path.push("patchwire");
 
     if !daemon_path.exists() {
@@ -96,7 +103,7 @@ async fn ensure_daemon_running(proxy: &dbus_client::PatchwireDaemonProxy<'static
         .stderr(log_file2)
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn daemon: {e}"))?;
-    
+
     // retry for up to 3 seconds
     for _ in 0..20 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;

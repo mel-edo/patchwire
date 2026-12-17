@@ -7,6 +7,7 @@ pub struct SinkInfo {
     pub is_default: bool,
     pub is_linked: bool,
     pub is_enabled: bool,
+    pub link_error: String,
 }
 
 #[proxy(
@@ -15,6 +16,7 @@ pub struct SinkInfo {
     default_path = "/com/patchwire/Daemon"
 )]
 pub trait PatchwireDaemon {
+    fn ping(&self) -> zbus::Result<bool>;
     fn list_sinks(&self) -> zbus::Result<Vec<SinkInfo>>;
     fn set_sink_enabled(&self, name: &str, enabled: bool) -> zbus::Result<()>;
     fn set_default_sink(&self, name: &str) -> zbus::Result<()>;
@@ -24,15 +26,16 @@ pub trait PatchwireDaemon {
     #[zbus(signal)]
     fn sinks_changed(&self) -> zbus::Result<()>;
     #[zbus(signal)]
-    fn link_state_changed(&self, name: &str, linked: bool) -> zbus::Result<()>;
+    fn link_state_changed(&self, name: &str, linked: bool, error: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn default_changed(&self, new_default: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn sink_enabled_changed(&self, name: &str, enabled: bool) -> zbus::Result<()>;
 }
 
 pub async fn ping(proxy: &PatchwireDaemonProxy<'static>) -> bool {
-    match tokio::time::timeout(std::time::Duration::from_millis(300), proxy.list_sinks()).await
-    {
-        Ok(Ok(sinks)) => !sinks.is_empty(),
-        _ => false,
-    }
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_millis(500), proxy.ping()).await,
+        Ok(Ok(true))
+    )
 }
