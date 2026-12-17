@@ -1,28 +1,38 @@
 mod cli;
 mod cli_client;
+mod dbus_server;
 mod graph;
 mod link_manager;
 mod messages;
 mod pw_thread;
 mod state;
-mod dbus_server;
 
-use std::{fs::OpenOptions, os::fd::AsRawFd, sync::{Arc, Mutex}, io::Write};
+use std::{
+    collections::HashMap,
+    fs::{File, OpenOptions},
+    io::{Seek, SeekFrom, Write},
+    os::fd::AsRawFd,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
+use anyhow::anyhow;
 use clap::Parser;
-use tracing::{info, error};
+use tracing::{error, info};
+
+use crate::messages::SinkLinkStatus;
 
 fn main() -> anyhow::Result<()> {
-    pipewire::init();
     // Initialise structured logging.
     // RUST_LOG=debug - verbose, info - normal
-
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "patchwire=info".into()),
         )
-        .with_timer(tracing_subscriber::fmt::time::ChronoLocal::new("%H:%M:%S".to_string()))
+        .with_timer(tracing_subscriber::fmt::time::ChronoLocal::new(
+            "%H:%M:%S".to_string(),
+        ))
         .compact()
         .init();
     let cli = cli::Cli::parse();
@@ -41,6 +51,9 @@ fn main() -> anyhow::Result<()> {
         cli::Command::Volume { sink, volume } => {
             run_async(cli_client::cmd_volume(&sink, volume))?;
         }
+        cli::Command::Default { sink } => {
+            run_async(cli_client::cmd_default(&sink))?;
+        }
     }
 
     Ok(())
@@ -55,27 +68,51 @@ where
     tokio::runtime::Runtime::new()?.block_on(fut)
 }
 
-fn run_daemon() -> anyhow::Result<()> {
-    let lock_path = "/tmp/patchwire.lock";
-    let lock_file = OpenOptions::new()
+fn lock_path() -> PathBuf {
+    if let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let dir = PathBuf::from(runtime_dir);
+        if dir.is_dir() {
+            return dir.join("patchwire.lock");
+        }
+    }
+    let uid = unsafe { libc::getuid() };
+    std::env::temp_dir().join(format!("patchwire-{uid}.lock"))
+}
+
+fn acquire_lock() -> anyhow::Result<File> {
+    let path = lock_path();
+    let mut lock_file = OpenOptions::new()
         .write(true)
         .create(true)
-        .open(lock_path)?;
+        .truncate(false)
+        .open(&path)?;
 
     let ret = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     if ret != 0 {
-        anyhow::bail!("Another instance of patchwire daemon is already running.");
+        anyhow::bail!(
+            "Another instance of patchwire daemon is already running (lock: {}).",
+            path.display()
+        );
     }
-    write!(&lock_file, "{}", std::process::id())?;
+    lock_file.set_len(0)?;
+    lock_file.seek(SeekFrom::Start(0))?;
+    write!(&mut lock_file, "{}", std::process::id())?;
+    Ok(lock_file)
+}
+
+fn run_daemon() -> anyhow::Result<()> {
+    pipewire::init();
+
+    let _lock_file = acquire_lock()?;
     info!("Acquired single-instance lock (pid {})", std::process::id());
-    let state = state::State::load()?;
+    let state = Arc::new(Mutex::new(state::State::load()?));
 
     // wrap shared data in Arc<Mutex<>> so the D-Bus server and event loop can both access them
-    let state = Arc::new(Mutex::new(state));
-    let graph =  Arc::new(Mutex::new(graph::Graph::new()));
+    let graph = Arc::new(Mutex::new(graph::Graph::new()));
     let default_sink = Arc::new(Mutex::new(None::<String>));
+    let statuses = Arc::new(Mutex::new(HashMap::<String, SinkLinkStatus>::new()));
 
-    // std::sync::mpsc for commands going down to PW thread
+    // pipewire::channel for commands going down to PW thread
     // (PW thread is not async, so it uses blocking recv)
     let (cmd_tx, cmd_rx) = pipewire::channel::channel::<messages::PwCommand>();
 
@@ -84,32 +121,85 @@ fn run_daemon() -> anyhow::Result<()> {
 
     let graph_for_pw = Arc::clone(&graph);
     let default_sink_for_pw = Arc::clone(&default_sink);
+    let state_for_pw = Arc::clone(&state);
+    let statuses_for_pw = Arc::clone(&statuses);
     // spawn the pw thread first - it blocks on its own main loop
     let pw_handle = std::thread::spawn(move || {
-        if let Err(e) = pw_thread::run(cmd_rx, event_tx, graph_for_pw, default_sink_for_pw) {
-            error!("Pipewire thread error: {e:#}");
-        }
+        pw_thread::run(
+            cmd_rx,
+            event_tx,
+            graph_for_pw,
+            default_sink_for_pw,
+            state_for_pw,
+            statuses_for_pw,
+        )
     });
 
-    // tokio runtime for everything async: D-Bus, config I/O, CLI
+    // tokio runtime for everything async: D-Bus, subprocesses, CLI
     let rt = tokio::runtime::Runtime::new()?;
 
-    rt.block_on(async move {
+    let cmd_tx_for_shutdown = cmd_tx.clone();
+    let dbus_result = rt.block_on(async move {
         info!("tokio runtime ready");
 
-        if let Err(e) = dbus_server::run(
-            Arc::clone(&state),
-            Arc::clone(&graph),
-            default_sink,
-            cmd_tx,
-            event_rx,
-        )
-        .await
-        {
-            error!("D-Bus server error: {e:#}");
-        }
+        let result = tokio::select! {
+            res = dbus_server::run(
+                state,
+                graph,
+                default_sink,
+                cmd_tx,
+                event_rx,
+                statuses,
+            ) => res,
+            _ = shutdown_signal() => {
+                info!("shutdown signal received");
+                Ok(())
+            }
+        };
+
+        // Always stop the PipeWire loop once the async side is done.
+        let _ = cmd_tx_for_shutdown.send(messages::PwCommand::Quit);
+        result
     });
 
-    pw_handle.join().expect("Pipewire thread panicked");
+    let pw_result = pw_handle
+        .join()
+        .map_err(|_| anyhow!("PipeWire thread panicked"))?;
+
+    if let Err(e) = &dbus_result {
+        error!("D-Bus server error: {e:#}");
+    }
+    if let Err(e) = &pw_result {
+        error!("PipeWire thread error: {e:#}");
+    }
+
+    dbus_result?;
+    pw_result?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut term = match signal(SignalKind::terminate()) {
+        Ok(signal) => signal,
+        Err(e) => {
+            error!("failed to install SIGTERM handler: {e}");
+            std::future::pending::<()>().await;
+            return;
+        }
+    };
+    let mut int = match signal(SignalKind::interrupt()) {
+        Ok(signal) => signal,
+        Err(e) => {
+            error!("failed to install SIGINT handler: {e}");
+            std::future::pending::<()>().await;
+            return;
+        }
+    };
+
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = int.recv() => {}
+    }
 }

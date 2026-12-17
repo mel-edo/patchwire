@@ -22,7 +22,12 @@ pub enum Command {
     /// Volume control
     Volume {
         sink: String,
-        /// Volume level from 0.0 to 1.0
+        /// Volume level from 0 to 100 (percent)
         volume: f32,
+    },
+    /// Change the default output sink
+    Default {
+        /// Sink name (as shown by 'patchwire list')
+        sink: String,
     },
 }

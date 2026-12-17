@@ -3,28 +3,28 @@ use std::collections::HashMap;
 #[derive(Debug, Clone)]
 pub struct NodeInfo {
     pub id: u32,
-    pub name: String,  // node.name - stable identifier
-    pub description: String,  // node.description - human readable
-    pub media_class: String,  // eg. "Audio/Sink", "Audio/Source"
+    pub name: String,        // node.name - stable identifier
+    pub description: String, // node.description - human readable
+    pub media_class: String, // eg. "Audio/Sink", "Audio/Source"
 }
 
 #[derive(Debug, Clone)]
 pub struct PortInfo {
     pub id: u32,
-    pub node_id: u32,  // which node owns this port
-    pub name: String,  // port.name eg. "monitor_FL", "playback_FR"
-    #[allow(dead_code)]
+    pub node_id: u32,            // which node owns this port
+    pub name: String,            // port.name eg. "monitor_FL", "playback_FR"
+    pub channel: Option<String>, // audio.channel eg. "FL", "FR", "MONO"
     pub direction: PortDirection,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortDirection {
     Input,
     Output,
     Unknown,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Graph {
     pub nodes: HashMap<u32, NodeInfo>,
     pub ports: HashMap<u32, PortInfo>,
@@ -58,22 +58,15 @@ impl Graph {
         self.nodes.values().find(|n| n.name == name)
     }
 
-    #[allow(dead_code)]
     /// Find all ports belonging to a node, optionally filtered by direction
-    pub fn ports_for_node(&self, node_id: u32, direction: Option<&PortDirection>) -> Vec<&PortInfo> {
+    pub fn ports_for_node(
+        &self,
+        node_id: u32,
+        direction: Option<&PortDirection>,
+    ) -> Vec<&PortInfo> {
         self.ports
             .values()
-            .filter(|p| {
-                p.node_id == node_id
-                    && direction.map_or(true, |d| &p.direction == d)
-            })
+            .filter(|p| p.node_id == node_id && direction.is_none_or(|d| &p.direction == d))
             .collect()
-    }
-
-    /// Find a specific port by node_id and port.name
-    pub fn port_by_name(&self, node_id: u32, name: &str) -> Option<&PortInfo> {
-        self.ports
-            .values()
-            .find(|p| p.node_id == node_id && p.name == name)
     }
 }
