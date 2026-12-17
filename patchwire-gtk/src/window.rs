@@ -335,6 +335,21 @@ impl PatchwireWindow {
 
         spawn_initial_fetch(Arc::clone(&proxy), ui_tx.clone(), rt.clone());
 
+        // Low-frequency fallback poll so the UI recovers if signals are missed
+        // (for example after the daemon restarts and signal streams end).
+        {
+            let proxy_poll = Arc::clone(&proxy);
+            let ui_tx_poll = ui_tx.clone();
+            rt.spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    if let Ok(sinks) = proxy_poll.list_sinks().await {
+                        let _ = ui_tx_poll.send(UiMsg::Sinks(sinks));
+                    }
+                }
+            });
+        }
+
         // four signal listeners, each triggering a refresh
         spawn_signal_loop(
             rt.clone(),
