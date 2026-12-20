@@ -9,11 +9,14 @@ const APP_ID: &str = "com.patchwire.Gtk";
 
 fn main() -> glib::ExitCode {
     let rt = tokio::runtime::Runtime::new().expect("failed to build tokio runtime");
-    gtk4::Window::set_default_icon_name("com.patchwire.Gtk");
 
     let app = adw::Application::builder().application_id(APP_ID).build();
 
     app.connect_activate(move |app| {
+        // GTK must be initialized before setting the default icon name; doing
+        // this in main() before the application starts panics.
+        gtk4::Window::set_default_icon_name("com.patchwire.Gtk");
+
         if let Some(window) = app.active_window() {
             window.present();
             return;
