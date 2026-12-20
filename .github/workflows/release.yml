@@ -41,6 +41,7 @@ jobs:
           cp target/release/patchwire-gtk dist/
           cp data/patchwire.service dist/
           cp data/patchwire.desktop dist/
+          cp data/com.patchwire.Gtk.svg dist/
           cp LICENSE dist/
           tar -czf patchwire-${VERSION}-x86_64-linux.tar.gz -C dist .
 

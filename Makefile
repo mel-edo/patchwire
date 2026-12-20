@@ -13,6 +13,7 @@ install: build
 	sed -i "s|/usr/bin|$(PREFIX)/bin|" $(SYSTEMD_DIR)/patchwire.service
 	install -Dm644 data/patchwire.desktop $(APPS_DIR)/patchwire.desktop
 	sed -i "s|^Exec=patchwire-gtk|Exec=$(PREFIX)/bin/patchwire-gtk|" $(APPS_DIR)/patchwire.desktop
+	install -Dm644 data/com.patchwire.Gtk.svg $(PREFIX)/share/icons/hicolor/scalable/apps/com.patchwire.Gtk.svg
 	@systemctl --user daemon-reload 2>/dev/null || true
 	@systemctl --user enable patchwire.service --now 2>/dev/null || \
 		echo "Note: could not enable systemd user service; run 'patchwire daemon' manually."
@@ -25,6 +26,7 @@ uninstall:
 	rm -f $(PREFIX)/bin/patchwire-gtk
 	rm -f $(SYSTEMD_DIR)/patchwire.service
 	rm -f $(APPS_DIR)/patchwire.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/scalable/apps/com.patchwire.Gtk.svg
 	@systemctl --user daemon-reload 2>/dev/null || true
 
 .PHONY: build install uninstall

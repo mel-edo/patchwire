@@ -2,7 +2,7 @@
 Name=Patchwire
 Comment=PipeWire audio output router
 Exec=patchwire-gtk
-Icon=audio-headphones
+Icon=com.patchwire.Gtk
 Terminal=false
 Type=Application
 Categories=Audio;Settings;

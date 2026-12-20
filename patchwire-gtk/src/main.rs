@@ -9,6 +9,7 @@ const APP_ID: &str = "com.patchwire.Gtk";
 
 fn main() -> glib::ExitCode {
     let rt = tokio::runtime::Runtime::new().expect("failed to build tokio runtime");
+    gtk4::Window::set_default_icon_name("com.patchwire.Gtk");
 
     let app = adw::Application::builder().application_id(APP_ID).build();
 

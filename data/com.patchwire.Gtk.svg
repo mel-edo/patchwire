@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- one source splitting into two outputs -->
+  <g fill="none" stroke="#3b82f6" stroke-width="20" stroke-linecap="round">
+    <path d="M54 128 C104 128 112 68 176 68"/>
+    <path d="M54 128 C104 128 112 188 176 188"/>
+  </g>
+  <circle cx="54" cy="128" r="28" fill="#3b82f6"/>
+  <circle cx="206" cy="68" r="24" fill="#3b82f6"/>
+  <circle cx="206" cy="188" r="24" fill="#3b82f6"/>
+</svg>
